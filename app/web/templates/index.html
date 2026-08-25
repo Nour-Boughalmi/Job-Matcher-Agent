@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Job Matcher</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <div class="container">
+      <h1>AI Job Matcher</h1>
+      <p class="subtitle">Analysez votre CV, trouvez les offres pertinentes et obtenez des recommandations personnalisées.</p>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="card form-section">
+      <h2>1. Votre profil</h2>
+      <form id="match-form" enctype="multipart/form-data">
+        <div class="form-group">
+          <label for="cv_file">CV (PDF ou image)</label>
+          <input type="file" id="cv_file" name="cv_file" accept=".pdf,.png,.jpg,.jpeg,.webp" required>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="job_title">Titre du poste visé</label>
+            <input type="text" id="job_title" name="job_title" placeholder="ex. Data Engineer" required>
+          </div>
+          <div class="form-group">
+            <label for="country">Pays</label>
+            <input type="text" id="country" name="country" placeholder="ex. France" required>
+          </div>
+        </div>
+        <button type="submit" id="submit-btn">Analyser mon CV</button>
+      </form>
+      <div id="loading" class="loading hidden">
+        <div class="spinner"></div>
+        <p>Extraction OCR, recherche d'offres et scoring en cours…</p>
+      </div>
+      <div id="error" class="error hidden"></div>
+    </section>
+
+    <section id="cv-section" class="card hidden">
+      <h2>2. CV extrait</h2>
+      <div id="cv-summary"></div>
+    </section>
+
+    <section id="matches-section" class="hidden">
+      <h2>3. Offres correspondantes <span id="match-count" class="badge"></span></h2>
+      <div id="matches-list"></div>
+    </section>
+
+    <section id="recs-section" class="card hidden">
+      <h2>4. Recommandations pour améliorer votre CV</h2>
+      <div id="recs-list"></div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <p>AI Job Matcher — TF-IDF local + gpt-4o-mini · Cache OCR/jobs/embeddings</p>
+    </div>
+  </footer>
+
+  <script>
+    const form = document.getElementById('match-form');
+    const loading = document.getElementById('loading');
+    const errorEl = document.getElementById('error');
+    const submitBtn = document.getElementById('submit-btn');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errorEl.classList.add('hidden');
+      loading.classList.remove('hidden');
+      submitBtn.disabled = true;
+
+      const formData = new FormData(form);
+
+      try {
+        const res = await fetch('/api/match', { method: 'POST', body: formData });
+        const data = await res.json();
+
+        if (!res.ok) {
+          throw new Error(data.error || 'Erreur serveur');
+        }
+
+        renderCV(data.cv);
+        renderMatches(data.matches);
+        renderRecommendations(data.recommendations);
+        document.getElementById('match-count').textContent =
+          `${data.jobs_scored}/${data.jobs_fetched} scorées`;
+      } catch (err) {
+        errorEl.textContent = err.message;
+        errorEl.classList.remove('hidden');
+      } finally {
+        loading.classList.add('hidden');
+        submitBtn.disabled = false;
+      }
+    });
+
+    function scoreClass(score) {
+      if (score >= 75) return 'score-high';
+      if (score >= 50) return 'score-mid';
+      return 'score-low';
+    }
+
+    function renderCV(cv) {
+      const el = document.getElementById('cv-summary');
+      el.innerHTML = `
+        <div class="cv-grid">
+          <div><strong>Nom</strong><br>${esc(cv.full_name) || '—'}</div>
+          <div><strong>Email</strong><br>${esc(cv.email) || '—'}</div>
+          <div><strong>Compétences</strong><br>${(cv.skills || []).map(s => `<span class="tag">${esc(s)}</span>`).join(' ') || '—'}</div>
+          <div><strong>Expériences</strong><br>${(cv.experiences || []).length} poste(s)</div>
+          <div><strong>Formations</strong><br>${(cv.educations || []).length} diplôme(s)</div>
+          <div><strong>Langues</strong><br>${(cv.languages || []).map(l => esc(l.name)).join(', ') || '—'}</div>
+        </div>
+        ${cv.summary ? `<p class="cv-summary-text">${esc(cv.summary)}</p>` : ''}
+      `;
+      document.getElementById('cv-section').classList.remove('hidden');
+    }
+
+    function renderMatches(matches) {
+      const list = document.getElementById('matches-list');
+      if (!matches.length) {
+        list.innerHTML = '<p class="empty">Aucune offre ne correspond aux critères.</p>';
+      } else {
+        list.innerHTML = matches.map(m => `
+          <div class="card match-card">
+            <div class="match-header">
+              <div>
+                <h3>${esc(m.job_title)}</h3>
+                <p class="company">${esc(m.company)} · ${esc(m.location)} ${m.salary ? `· <span class="salary-tag">${esc(m.salary)}</span>` : ''}</p>
+              </div>
+              <div class="score-badge ${scoreClass(m.overall_score)}">${m.overall_score}<span>/100</span></div>
+            </div>
+            <div class="sub-scores">
+              <div class="sub-score"><span>Compétences</span><div class="bar"><div style="width:${m.sub_scores.skills}%"></div></div><span>${m.sub_scores.skills}</span></div>
+              <div class="sub-score"><span>Expérience</span><div class="bar"><div style="width:${m.sub_scores.experience}%"></div></div><span>${m.sub_scores.experience}</span></div>
+              <div class="sub-score"><span>Langue</span><div class="bar"><div style="width:${m.sub_scores.language}%"></div></div><span>${m.sub_scores.language}</span></div>
+            </div>
+            <p class="match-summary">${esc(m.summary)}</p>
+            
+            <div class="match-actions">
+              ${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer" class="apply-link">Voir l'offre ↗</a>` : ''}
+            </div>
+          </div>
+        `).join('');
+      }
+      document.getElementById('matches-section').classList.remove('hidden');
+    }
+
+    function renderRecommendations(recs) {
+      const list = document.getElementById('recs-list');
+      const priorityIcon = { haute: '🔴', moyenne: '🟡', basse: '🟢' };
+      list.innerHTML = recs.map((r, i) => `
+        <div class="rec-item">
+          <div class="rec-header">
+            <span class="rec-num">${i + 1}</span>
+            <span class="rec-cat">${esc(r.category)}</span>
+            <span class="rec-priority">${priorityIcon[r.priority] || ''} ${esc(r.priority)}</span>
+          </div>
+          <p class="rec-suggestion">${esc(r.suggestion)}</p>
+          ${r.rationale ? `<p class="rec-rationale">${esc(r.rationale)}</p>` : ''}
+        </div>
+      `).join('');
+      document.getElementById('recs-section').classList.remove('hidden');
+    }
+
+    function esc(str) {
+      if (!str) return '';
+      const d = document.createElement('div');
+      d.textContent = str;
+      return d.innerHTML;
+    }
+  </script>
+</body>
+</html>

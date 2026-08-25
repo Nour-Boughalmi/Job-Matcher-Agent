@@ -1,0 +1,24 @@
+Jean Dupont
+jean.dupont@email.com | +33 6 12 34 56 78
+
+Développeur Python Senior avec 6 ans d'expérience en backend et data engineering.
+
+COMPÉTENCES
+Python, FastAPI, Flask, Docker, AWS, SQL, PostgreSQL, Git, Agile, Machine Learning
+
+EXPÉRIENCE
+Développeur Backend Senior — TechCorp (2021-2025)
+- Conception d'APIs REST avec FastAPI pour 500K utilisateurs
+- Migration cloud AWS, réduction des coûts de 30%
+- Mise en place CI/CD avec Docker et GitHub Actions
+
+Développeur Python — DataVision (2019-2021)
+- Pipelines ETL Python, traitement de 2M lignes/jour
+- Intégration PostgreSQL et Redis
+
+FORMATION
+Master Informatique — Université Paris-Saclay (2019)
+Licence Mathématiques Appliquées — Sorbonne (2017)
+
+LANGUES
+Français (natif), Anglais (C1), Espagnol (B1)
